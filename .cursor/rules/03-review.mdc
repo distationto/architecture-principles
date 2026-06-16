@@ -1,0 +1,101 @@
+---
+description: Security gate and ADR trigger rules — load before PR review or merge
+globs: ["**/*"]
+alwaysApply: false
+---
+
+# Review Rules — Security Gate + ADR Triggers
+
+Load this rule when: reviewing a PR, performing a code review, checking before merge, or when explicitly asked to run a security or architecture review.
+
+## Security Gate — 8 Points (see `principles/09-security-checklist.md`)
+
+Run before every merge. Include results in PR description.
+
+### 1. Auth & Session
+- [ ] All protected endpoints verify session/token server-side
+- [ ] Token validation happens on the server, not only on the client
+- [ ] Session expiry and revocation are handled
+- [ ] Password reset tokens: single-use and time-limited
+- [ ] JWT/session claims are not the sole authorization source — server re-checks against DB
+
+### 2. CORS
+- [ ] No wildcard (`*`) origins when credentials are involved
+- [ ] Allowed origins list is explicit and minimal
+- [ ] Preflight requests return correct headers
+
+### 3. SQL / Query Injection [AUTO — run semgrep]
+- [ ] All queries parameterized — no string interpolation with user input
+- [ ] ORM used correctly (no raw SQL from user-controlled values)
+- [ ] NoSQL: user input not used directly as query operators
+
+### 4. File Uploads
+- [ ] MIME type validated server-side (inspect file bytes, not just Content-Type header)
+- [ ] File size limit enforced before storage
+- [ ] User-provided filename NOT used as storage path
+- [ ] Uploaded content served with `Content-Disposition: attachment`
+- [ ] Temporary files cleaned up after processing
+
+### 5. Secrets & Configuration [AUTO — run gitleaks]
+- [ ] No secrets, API keys, or credentials in source code
+- [ ] Secrets via environment variables or secret manager only
+- [ ] `.env` files in `.gitignore`
+- [ ] Production defaults are secure when env vars are missing (fail closed)
+
+### 6. Rate Limiting
+- [ ] Auth endpoints rate-limited (login, password reset, token refresh)
+- [ ] Public write endpoints rate-limited
+- [ ] 429 response includes `Retry-After` header
+- [ ] Rate limit state uses Redis (or equivalent) for multi-instance deployments
+
+### 7. Dependencies [AUTO — run npm audit / pip-audit]
+- [ ] No new package for functionality implementable in <20 lines
+- [ ] `npm audit --audit-level=high` or `pip-audit` passes with no critical/high vulnerabilities
+- [ ] License of new dependency is compatible with project license
+- [ ] Dependency is actively maintained (last release <12 months)
+
+### 8. Logging & Privacy
+- [ ] Secrets, tokens, passwords, PII not in log output
+- [ ] Error responses in production: no stack traces, SQL, or internal paths
+- [ ] Security events are auditable (login, permission change, data deletion)
+- [ ] All logs include correlation_id
+
+## Frontend Security Additions
+- [ ] No `dangerouslySetInnerHTML` (React) or `v-html` (Vue) with unsanitized content
+- [ ] Sensitive tokens NOT in `localStorage` — use `httpOnly` cookies or in-memory
+- [ ] External URLs in `href`/`src` validated against an allowlist
+- [ ] Content Security Policy (CSP) header enforced
+
+## ADR Triggers — Check Before Merge
+
+Write an ADR (`decisions/NNNN-short-title.md`) when this PR contains:
+- [ ] A new external dependency (library, service, infrastructure)
+- [ ] A data model change affecting >2 tables
+- [ ] A breaking API contract change, or a new API version
+- [ ] A change to auth strategy (new provider, token format, session mechanism)
+- [ ] A service boundary being created or dissolved
+- [ ] A new architectural layer that other code will depend on
+- [ ] An overturning of a previous ADR
+
+Do NOT write an ADR for: adding a function, refactoring within a module, library version bump with no API change.
+
+## Error Handling Review (`principles/12-error-handling.md`)
+- [ ] No bare catch blocks that swallow exceptions silently
+- [ ] Infrastructure errors: retry logic present (if operation is idempotent)
+- [ ] Client responses: include correlation_id, never include stack trace or SQL
+- [ ] All external calls have explicit timeouts
+- [ ] New error types added to project error hierarchy, not as raw strings
+
+## Observability Review (`principles/11-observability.md`)
+- [ ] New log statements are structured (not free-text print/console.log)
+- [ ] correlation_id included in all new log context
+- [ ] No PII in new log statements
+- [ ] New services/workers include /health and /ready endpoints
+
+## Output Format for Review
+
+When running a full review, use the output format from `skills/architecture-review.md`:
+- Findings table with severity (CRITICAL / HIGH / MEDIUM / LOW)
+- Security gate checklist results
+- ADR trigger status
+- Verdict: APPROVED / APPROVED WITH CONDITIONS / BLOCKED

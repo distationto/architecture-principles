@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Architecture principles pre-commit hook
+# Behavior:
+#   WARN  — file grew past 300 lines in this commit (suggests refactor)
+#   BLOCK — secret pattern detected in staged diff (always hard block)
+# Files in .archignore are excluded from size checks.
+
+set -euo pipefail
+
+THRESHOLD=300
+ARCHIGNORE=".archignore"
+WARNINGS=()
+BLOCKS=()
+
+# ── Load exclusion patterns ────────────────────────────────────────────────────
+declare -a EXCLUDE_PATTERNS=()
+if [[ -f "$ARCHIGNORE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    # Skip comments and blank lines
+    [[ "$line" =~ ^#.*$ || -z "$line" ]] && continue
+    EXCLUDE_PATTERNS+=("$line")
+  done < "$ARCHIGNORE"
+fi
+
+is_excluded() {
+  local file="$1"
+  for pattern in "${EXCLUDE_PATTERNS[@]:-}"; do
+    # shellcheck disable=SC2254
+    case "$file" in
+      $pattern) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# ── File size check ────────────────────────────────────────────────────────────
+# Only check files that are STAGED (added or modified) and that GREW in this commit.
+while IFS= read -r staged_file; do
+  [[ -z "$staged_file" ]] && continue
+  [[ ! -f "$staged_file" ]] && continue  # deleted files — skip
+
+  if is_excluded "$staged_file"; then
+    continue
+  fi
+
+  current_lines=$(wc -l < "$staged_file")
+
+  # Get line count before this commit (from HEAD, 0 if new file)
+  if git show HEAD:"$staged_file" &>/dev/null 2>&1; then
+    previous_lines=$(git show HEAD:"$staged_file" | wc -l)
+  else
+    previous_lines=0
+  fi
+
+  # Only flag if the file GREW and now exceeds threshold
+  if (( current_lines > THRESHOLD && current_lines > previous_lines )); then
+    delta=$(( current_lines - previous_lines ))
+    WARNINGS+=("  ⚠  $staged_file — ${current_lines} lines (+${delta} in this commit, threshold: ${THRESHOLD})")
+  fi
+
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+# ── Secret detection ───────────────────────────────────────────────────────────
+# Simple pattern check on staged diff — augment or replace with gitleaks in CI.
+SECRET_PATTERNS=(
+  'sk-[a-zA-Z0-9]{20,}'          # OpenAI / Anthropic keys
+  'AIza[0-9A-Za-z\-_]{35}'       # Google API key
+  'AKIA[0-9A-Z]{16}'             # AWS access key
+  'ghp_[a-zA-Z0-9]{36}'          # GitHub personal access token
+  'xoxb-[0-9]{11}-[0-9]+'        # Slack bot token
+  'password\s*=\s*["\x27][^"\x27]{4,}["\x27]'  # password = "value"
+  'api_key\s*=\s*["\x27][^"\x27]{8,}["\x27]'   # api_key = "value"
+  'secret\s*=\s*["\x27][^"\x27]{8,}["\x27]'    # secret = "value"
+)
+
+staged_diff=$(git diff --cached)
+
+for pattern in "${SECRET_PATTERNS[@]}"; do
+  if echo "$staged_diff" | grep -qE "$pattern" 2>/dev/null; then
+    BLOCKS+=("  ✗  Possible secret detected matching pattern: $pattern")
+    BLOCKS+=("     Run: git diff --cached | grep -E '$pattern'")
+  fi
+done
+
+# ── Output ─────────────────────────────────────────────────────────────────────
+if (( ${#BLOCKS[@]} > 0 )); then
+  echo ""
+  echo "╔══════════════════════════════════════════════════════╗"
+  echo "║  COMMIT BLOCKED — Secret pattern detected            ║"
+  echo "╚══════════════════════════════════════════════════════╝"
+  for msg in "${BLOCKS[@]}"; do
+    echo "$msg"
+  done
+  echo ""
+  echo "  Remove the secret before committing."
+  echo "  If this is a false positive, add the file to .archignore"
+  echo "  or temporarily: git commit --no-verify (with justification)"
+  echo ""
+  exit 1
+fi
+
+if (( ${#WARNINGS[@]} > 0 )); then
+  echo ""
+  echo "┌──────────────────────────────────────────────────────┐"
+  echo "│  Architecture Warning — file size                    │"
+  echo "└──────────────────────────────────────────────────────┘"
+  for msg in "${WARNINGS[@]}"; do
+    echo "$msg"
+  done
+  echo ""
+  echo "  These files grew past ${THRESHOLD} lines in this commit."
+  echo "  Consider using the refactor-bloated-file skill to propose a split."
+  echo "  This is a warning only — commit will proceed."
+  echo ""
+fi
+
+exit 0

@@ -1,0 +1,64 @@
+# .archignore — exclusion list for the architecture pre-commit hook
+# Files matching these patterns are excluded from file-size checks.
+# Patterns use shell glob syntax (same as .gitignore filename matching).
+# One pattern per line. Lines starting with # are comments.
+
+# Generated files
+*.generated.*
+*.gen.*
+*.pb.go
+*.pb.ts
+*_pb2.py
+*_pb2_grpc.py
+
+# Database migrations (managed by ORM tooling, not authored)
+db/migrations/*
+migrations/*
+alembic/versions/*
+*/migrations/*.py
+*/migrations/*.sql
+
+# Test fixtures and seed data
+fixtures/*
+*/fixtures/*
+*/factories/*
+testdata/*
+*/testdata/*
+
+# Minified / compiled frontend assets
+*.min.js
+*.min.css
+dist/*
+build/*
+.next/*
+out/*
+
+# OpenAPI / Swagger specifications (often large, machine-generated)
+openapi/*
+swagger/*
+*.openapi.yaml
+*.openapi.json
+
+# Lock files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+poetry.lock
+Pipfile.lock
+Gemfile.lock
+go.sum
+
+# Vendored dependencies
+vendor/*
+node_modules/*
+
+# Protocol buffer and GraphQL schema files
+*.proto
+*.graphql
+schema.graphql
+
+# Snapshot test files
+__snapshots__/*
+*.snap
+
+# Add project-specific exclusions below this line:

@@ -1,0 +1,90 @@
+---
+description: Layered architecture and clean architecture structure rules
+globs: ["src/**/*", "app/**/*", "services/**/*", "api/**/*", "lib/**/*", "components/**/*", "pages/**/*", "features/**/*"]
+alwaysApply: false
+---
+
+# Structure Rules — Layered Backend + Clean Architecture
+
+Load this when working on service layer code, repositories, API routes, or frontend feature components.
+
+## Layered Backend (see `principles/04-layered-backend.md`)
+
+```
+entrypoint (routes, handlers, consumers, CLI commands)
+    ↓ calls
+service layer (business logic, orchestration)
+    ↓ calls
+repository layer (data access abstraction)
+    ↓ calls
+infrastructure (DB clients, HTTP clients, queues, external APIs)
+```
+
+### Import rules (enforced — never cross these)
+| Layer | May import | Must NOT import |
+|-------|-----------|-----------------|
+| entrypoint | service | repository, infrastructure, domain models directly |
+| service | repository, domain | entrypoint, infrastructure (except via DI) |
+| repository | infrastructure, domain | service, entrypoint |
+| infrastructure | external libs only | any application layer |
+
+### Entrypoint must-not-contain
+- Business logic
+- Database queries (even via ORM)
+- Data transformation beyond request parsing
+- Authorization decisions (check token → delegate to service)
+
+### Service layer must-not-contain
+- HTTP framework imports (Flask, FastAPI, Express, etc.)
+- Direct DB client calls (use repository interface)
+- External API calls directly (use infrastructure adapters)
+
+## Clean Architecture Dependency Rule (`principles/02-clean-architecture.md`)
+Source code dependencies always point **inward**:
+```
+Infrastructure → Interface Adapters → Application (Services) → Domain
+```
+The domain layer imports nothing from outer layers.
+
+## DDD — Conditional (`principles/03-ddd-conditional.md`)
+Apply DDD only when: >3 interacting domain entities with business invariants AND multiple teams own different parts of the domain.
+Otherwise: Layered Backend Pattern is the default.
+
+## Frontend Component Layering (`principles/15-frontend-architecture.md`)
+
+```
+Page/Route component (data fetching, routing)
+    ↓ composes
+Feature/Smart component (interaction handlers, feature state)
+    ↓ passes props to
+UI/Presentational component (renders given props, no data fetching)
+    ↓ uses
+Design System/Base component (reusable, style-only)
+```
+
+### State categories — every piece of state belongs to exactly one
+| Category | Home | Tool |
+|----------|------|------|
+| Server state | React Query / SWR / Apollo | Never copy into useState |
+| Client state | useState / useReducer (local) | Don't put local UI state in global store |
+| URL state | URL search params | Source of truth for filters/search |
+| Form state | React Hook Form / Formik | Ephemeral; reset on submit |
+
+### Frontend forbidden patterns
+- Business logic in frontend (auth, pricing, access control, domain rules) → escalate to detect-business-logic-leak skill
+- Auth token in localStorage → use httpOnly cookies or in-memory
+- Prop drilling >2 levels → lift state or use React Context
+- Data fetching inside a UI/presentational component → move to page or feature layer
+- `dangerouslySetInnerHTML` with unsanitized user content → CRITICAL security issue
+
+## Validation Placement (`principles/07-validation-data-integrity.md`)
+- Schema validation runs at EVERY external boundary (HTTP request, queue message, file import)
+- Client-side validation is convenience only — server always re-validates
+- Never pass user input directly as database query operators (NoSQL injection)
+- All database queries must use parameterized statements — no string interpolation
+
+## Anti-Corruption Layer (`principles/13-evolutionary-architecture.md`)
+When integrating with an external API or legacy system:
+- Add an ACL in the infrastructure layer
+- ACL translates between external data shapes and your domain model
+- External data model must never propagate into your service or domain layer

@@ -1,0 +1,72 @@
+---
+description: Architecture principles behavioral contract — always active
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Architecture Principles — Tier 1 Behavioral Contract
+
+Apply these conventions silently. Escalate only when: (1) two valid approaches conflict, AND (2) the choice is hard to reverse, AND (3) existing principles don't resolve it.
+
+## Safe to apply silently
+- Add parameterized queries, null checks, schema validation
+- Flatten nesting within the same file (early returns instead of deep else blocks)
+- Extract a function within the same file when it can be named with ONE verb-noun pair
+- Add structured logging with correlation_id to new log statements
+- Add explicit timeouts to new external calls
+- Add correlation_id to error responses
+- Abstract on the 3rd duplication within the same module (Rule of Three)
+- Flag ADR requirement when a concrete trigger condition is met
+
+## Never do silently — always flag or escalate
+- Split a file into multiple files → flag end-of-task, propose as a separate task, wait for confirmation
+- Move business logic from frontend to backend → run detect-business-logic-leak skill, report, stop
+- Add a new external dependency → flag, require human approval
+- Modify a versioned API contract → escalate with [DECISION NEEDED] block
+- Delete or modify existing tests → escalate
+- Structurally change a file with zero test coverage in a legacy codebase → escalate
+
+## Tier 1 Principles (summary — see principles/ for full details)
+
+**1. Evolutionary Architecture** (`principles/13`)
+Strangler-fig for rewrites. Expand/contract for schema/API changes. ACL for external integrations.
+
+**2. Observability** (`principles/11`)
+All logs structured. Every log includes correlation_id. New services need /health and /ready before task complete.
+
+**3. Backend-Owned Business Logic** (`principles/06`)
+Auth, pricing, access control, domain validation → server only. Client owns optimistic state and UX feedback.
+
+**4. Error Handling** (`principles/12`)
+Structured error types. No bare catch blocks. No stack traces to client. Timeouts on all external calls.
+
+**5. API-First Design** (`principles/10`)
+Define contract before implementation. All routes versioned (/v1/). Additive-only during migration windows.
+
+**6. Code & File Hygiene** (`principles/05`)
+Logic/hooks: warn@30 lines, justify@50. UI components: warn@80, justify@150. File >300 lines: flag at end of task. Nesting ≤3. Params ≤4.
+Primary test: can the function be named with ONE verb-noun pair? If NO → split.
+
+**7. Security Gate** (`principles/09`)
+Run 8-point checklist before every merge: auth, CORS, SQL injection, file uploads, secrets, rate limiting, dependencies, logging/privacy.
+
+## ADR Triggers
+Write an ADR (`decisions/NNNN-title.md`) when:
+- New external dependency added
+- Data model change affecting >2 tables
+- API contract change (breaking or new version)
+- Auth strategy changed
+- Service boundary created or dissolved
+- New architectural layer introduced
+- Existing ADR overturned
+
+## Function Size Rule
+Logic/hooks: warn@30, justify@50. UI components: warn@80, justify@150.
+**Primary test:** can you name it with ONE verb-noun pair describing ALL of it? If NO → split regardless of line count.
+
+## Post-Task Hook
+After every task that modifies source code:
+1. Check each modified file's line count — flag any that grew past 300 lines (propose split, wait for confirmation)
+2. Quick security gate pass on staged changes
+3. Check for ADR triggers
+4. Output: structured post-task block (see `hooks/ai-agent/post-task-review.md`)
